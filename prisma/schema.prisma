@@ -1,0 +1,537 @@
+// Path of Exile 2 Build Planner Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== CLASSES & ASCENDANCIES ====================
+
+model GameClass {
+  id            String        @id @default(cuid())
+  name          String        @unique
+  nameRu        String?
+  description   String?
+  primaryAttr   Attribute
+  secondaryAttr Attribute?
+  iconUrl       String?
+
+  ascendancies  Ascendancy[]
+  builds        Build[]
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model Ascendancy {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  nameRu      String?
+  description String?
+  iconUrl     String?
+
+  classId     String
+  gameClass   GameClass  @relation(fields: [classId], references: [id])
+
+  nodes       AscendancyNode[]
+  builds      Build[]
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model AscendancyNode {
+  id           String     @id @default(cuid())
+  name         String
+  description  String
+  iconUrl      String?
+  isNotable    Boolean    @default(false)
+
+  ascendancyId String
+  ascendancy   Ascendancy @relation(fields: [ascendancyId], references: [id])
+
+  stats        Json       // Array of stat modifiers
+
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+// ==================== PASSIVE SKILL TREE ====================
+
+model PassiveNode {
+  id           String          @id @default(cuid())
+  externalId   String          @unique // ID from game data
+  name         String
+  description  String?
+  iconUrl      String?
+
+  nodeType     PassiveNodeType
+  isNotable    Boolean         @default(false)
+  isKeystone   Boolean         @default(false)
+  isMastery    Boolean         @default(false)
+
+  posX         Float           // Position on tree
+  posY         Float
+  group        Int?
+  orbit        Int?
+  orbitIndex   Int?
+
+  stats        Json            // Array of stat modifiers
+
+  // Connections to other nodes
+  connections  PassiveNodeConnection[] @relation("FromNode")
+  connectedBy  PassiveNodeConnection[] @relation("ToNode")
+
+  // Class starting area (optional)
+  startingClass String?
+
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+}
+
+model PassiveNodeConnection {
+  id         String      @id @default(cuid())
+
+  fromNodeId String
+  fromNode   PassiveNode @relation("FromNode", fields: [fromNodeId], references: [id])
+
+  toNodeId   String
+  toNode     PassiveNode @relation("ToNode", fields: [toNodeId], references: [id])
+
+  @@unique([fromNodeId, toNodeId])
+}
+
+// ==================== SKILL GEMS ====================
+
+model SkillGem {
+  id              String        @id @default(cuid())
+  externalId      String        @unique
+  name            String
+  nameRu          String?
+  description     String?
+  iconUrl         String?
+
+  gemType         GemType
+  gemColor        GemColor
+
+  // Requirements
+  reqLevel        Int           @default(1)
+  reqStr          Int           @default(0)
+  reqDex          Int           @default(0)
+  reqInt          Int           @default(0)
+
+  // Tags
+  tags            String[]
+
+  // Damage and mechanics
+  baseStats       Json          // Base stats at level 1
+  levelScaling    Json          // How stats scale per level
+  qualityBonus    Json?         // Quality bonus stats
+
+  // Gem socket info
+  maxSupportSlots Int           @default(5)
+
+  // For support gems: what can they support
+  canSupport      String[]      // Tags that this support can affect
+
+  builds          BuildSkillGem[]
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+// ==================== ITEMS ====================
+
+model BaseItem {
+  id            String      @id @default(cuid())
+  externalId    String      @unique
+  name          String
+  nameRu        String?
+
+  itemClass     ItemClass
+  itemSlot      ItemSlot
+
+  // Requirements
+  reqLevel      Int         @default(1)
+  reqStr        Int         @default(0)
+  reqDex        Int         @default(0)
+  reqInt        Int         @default(0)
+
+  // Base stats
+  baseStats     Json
+
+  // For weapons
+  attackSpeed   Float?
+  critChance    Float?
+  damageMin     Int?
+  damageMax     Int?
+  range         Int?
+
+  // For armor
+  armour        Int?
+  evasion       Int?
+  energyShield  Int?
+
+  iconUrl       String?
+
+  uniques       UniqueItem[]
+
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+model UniqueItem {
+  id            String     @id @default(cuid())
+  externalId    String     @unique
+  name          String
+  nameRu        String?
+  flavorText    String?
+
+  baseItemId    String
+  baseItem      BaseItem   @relation(fields: [baseItemId], references: [id])
+
+  // Unique modifiers
+  implicitMods  Json       // Implicit modifiers
+  explicitMods  Json       // Explicit modifiers
+
+  // Drop info
+  dropLevel     Int?
+  dropSource    String?    // Boss, area, etc.
+  isLegacy      Boolean    @default(false)
+
+  iconUrl       String?
+  artUrl        String?
+
+  // Price tracking
+  estimatedPrice Float?    // In Divine Orbs
+  priceUpdatedAt DateTime?
+
+  builds        BuildItem[]
+
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+// ==================== BUILDS ====================
+
+model Build {
+  id              String           @id @default(cuid())
+  name            String
+  description     String?
+
+  // Author info
+  authorId        String?
+  authorName      String?
+  sourceUrl       String?          // Original guide URL
+
+  // Class & Ascendancy
+  classId         String
+  gameClass       GameClass        @relation(fields: [classId], references: [id])
+
+  ascendancyId    String?
+  ascendancy      Ascendancy?      @relation(fields: [ascendancyId], references: [id])
+
+  // Build characteristics
+  playstyle       Playstyle[]
+  difficulty      Difficulty       @default(MEDIUM)
+  budgetTier      BudgetTier       @default(MEDIUM)
+
+  // Estimated costs
+  minBudget       Float?           // In Divine Orbs
+  maxBudget       Float?
+
+  // Performance ratings
+  clearSpeed      Int?             // 1-10
+  bossKilling     Int?             // 1-10
+  survivability   Int?             // 1-10
+
+  // Content suitability
+  goodForMapping  Boolean          @default(true)
+  goodForBossing  Boolean          @default(false)
+  goodForLeague   Boolean          @default(true)
+
+  // Passive tree
+  passiveTreeUrl  String?          // Link to planner
+  passiveNodes    String[]         // Array of node IDs
+
+  // Stats summary
+  estimatedLife   Int?
+  estimatedEs     Int?
+  estimatedDps    Float?
+
+  // Version info
+  gameVersion     String           @default("0.3.0")
+  lastTestedPatch String?
+
+  // Popularity
+  views           Int              @default(0)
+  likes           Int              @default(0)
+
+  // Guide content
+  levelingGuide   String?          // Markdown content
+  gearProgression String?          // Markdown content
+  skillProgression String?         // Markdown content
+
+  // Relations
+  skills          BuildSkillGem[]
+  items           BuildItem[]
+  comments        BuildComment[]
+  tags            BuildTag[]
+
+  // Status
+  isPublished     Boolean          @default(false)
+  isFeatured      Boolean          @default(false)
+  isArchived      Boolean          @default(false)
+
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([classId])
+  @@index([ascendancyId])
+  @@index([budgetTier])
+  @@index([isPublished, isFeatured])
+}
+
+model BuildSkillGem {
+  id          String    @id @default(cuid())
+
+  buildId     String
+  build       Build     @relation(fields: [buildId], references: [id], onDelete: Cascade)
+
+  skillGemId  String
+  skillGem    SkillGem  @relation(fields: [skillGemId], references: [id])
+
+  // Gem configuration
+  gemLevel    Int       @default(20)
+  gemQuality  Int       @default(20)
+  isVaal      Boolean   @default(false)
+
+  // Socket group info
+  socketGroup Int       @default(1) // Which 6L group
+  slotOrder   Int       @default(0) // Order in the group
+
+  // Is this a support gem for the main skill?
+  isSupport   Boolean   @default(false)
+  isMainSkill Boolean   @default(false)
+
+  notes       String?
+
+  @@unique([buildId, skillGemId, socketGroup])
+}
+
+model BuildItem {
+  id           String      @id @default(cuid())
+
+  buildId      String
+  build        Build       @relation(fields: [buildId], references: [id], onDelete: Cascade)
+
+  uniqueItemId String?
+  uniqueItem   UniqueItem? @relation(fields: [uniqueItemId], references: [id])
+
+  // For non-unique items, store requirements
+  slot         ItemSlot
+  rareStats    Json?       // Desired rare item stats
+
+  priority     ItemPriority @default(CORE)
+  notes        String?
+
+  // Ordering
+  sortOrder    Int         @default(0)
+
+  @@index([buildId, slot])
+}
+
+model BuildTag {
+  id        String   @id @default(cuid())
+
+  buildId   String
+  build     Build    @relation(fields: [buildId], references: [id], onDelete: Cascade)
+
+  tagId     String
+  tag       Tag      @relation(fields: [tagId], references: [id])
+
+  @@unique([buildId, tagId])
+}
+
+model Tag {
+  id        String      @id @default(cuid())
+  name      String      @unique
+  nameRu    String?
+  category  TagCategory
+
+  builds    BuildTag[]
+
+  createdAt DateTime    @default(now())
+}
+
+model BuildComment {
+  id        String   @id @default(cuid())
+
+  buildId   String
+  build     Build    @relation(fields: [buildId], references: [id], onDelete: Cascade)
+
+  authorId  String?
+  authorName String
+  content   String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==================== ENUMS ====================
+
+enum Attribute {
+  STRENGTH
+  DEXTERITY
+  INTELLIGENCE
+}
+
+enum PassiveNodeType {
+  NORMAL
+  NOTABLE
+  KEYSTONE
+  MASTERY
+  JEWEL_SOCKET
+  CLUSTER
+  ASCENDANCY
+}
+
+enum GemType {
+  ACTIVE
+  SUPPORT
+  AURA
+  HERALD
+  CURSE
+  MOVEMENT
+  GUARD
+  MINION
+  TOTEM
+  TRAP
+  MINE
+  WARCRY
+  META // Like blood magic
+}
+
+enum GemColor {
+  RED
+  GREEN
+  BLUE
+  WHITE
+}
+
+enum ItemClass {
+  // Weapons
+  ONE_HAND_SWORD
+  TWO_HAND_SWORD
+  ONE_HAND_AXE
+  TWO_HAND_AXE
+  ONE_HAND_MACE
+  TWO_HAND_MACE
+  BOW
+  CROSSBOW
+  STAFF
+  SCEPTRE
+  WAND
+  DAGGER
+  CLAW
+  FLAIL
+  SPEAR
+  QUARTERSTAFF
+
+  // Armor
+  HELMET
+  BODY_ARMOUR
+  GLOVES
+  BOOTS
+  SHIELD
+  FOCUS
+
+  // Accessories
+  AMULET
+  RING
+  BELT
+  CHARM
+
+  // Other
+  JEWEL
+  FLASK
+  QUIVER
+}
+
+enum ItemSlot {
+  WEAPON_MAIN
+  WEAPON_OFF
+  HELMET
+  BODY
+  GLOVES
+  BOOTS
+  AMULET
+  RING_LEFT
+  RING_RIGHT
+  BELT
+  CHARM_1
+  CHARM_2
+  CHARM_3
+  FLASK_1
+  FLASK_2
+  FLASK_3
+  FLASK_4
+  FLASK_5
+  JEWEL
+}
+
+enum ItemPriority {
+  CORE      // Must have
+  IMPORTANT // Highly recommended
+  OPTIONAL  // Nice to have
+  LUXURY    // Expensive upgrade
+}
+
+enum Playstyle {
+  MELEE
+  RANGED
+  SPELL_CASTER
+  SUMMONER
+  TOTEM
+  TRAP_MINE
+  DOT
+  CRIT
+  ATTACK
+  ELEMENTAL
+  PHYSICAL
+  CHAOS
+  TANK
+  SPEED_CLEAR
+  BOSS_KILLER
+  LEAGUE_STARTER
+  ALL_ROUNDER
+}
+
+enum Difficulty {
+  BEGINNER
+  EASY
+  MEDIUM
+  HARD
+  EXPERT
+}
+
+enum BudgetTier {
+  STARTER     // 0-5 Divine
+  BUDGET      // 5-20 Divine
+  MEDIUM      // 20-50 Divine
+  EXPENSIVE   // 50-150 Divine
+  MIRROR_TIER // 150+ Divine
+}
+
+enum TagCategory {
+  DAMAGE_TYPE
+  PLAYSTYLE
+  CONTENT_TYPE
+  DIFFICULTY
+  META
+}
